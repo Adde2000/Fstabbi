@@ -57,6 +57,8 @@ On Silverblue, Kinoite and other Atomic editions, run the same `curl` command, t
 
 You can also download the `.rpm` from the [releases page](https://github.com/Adde2000/Netmount/releases) and run `sudo dnf install ./netmount-*.noarch.rpm`.
 
+The Fedora package depends on `python3-pyqt6-base`, which only pulls in the base Qt libraries; the Debian package uses the PySide6 sub-packages the app needs (`python3-pyside6.qtcore`, `.qtgui`, `.qtwidgets`). The app runs with whichever binding is installed, PyQt6 preferred when both are present.
+
 ## Usage
 
 Start **NetMount** from your application menu, or run `netmount`. Run it as your normal user, not with `sudo`. It asks for your password when it needs to change the system.
@@ -64,6 +66,28 @@ Start **NetMount** from your application menu, or run `netmount`. Run it as your
 - **Add share:** enter the share (`//server/share` or `server:/path`) and a folder inside `/mnt` or `/media`.
 - **Search network:** find servers and shares. Only scan networks you are allowed to.
 - **Advanced options:** set mount options, dump and fsck pass.
+
+### Missing tools and search results
+
+Network search uses these tools. **If one is missing, it is skipped without an error**, so you may see fewer servers or no shares.
+
+| Tool | Used for | Debian package | Fedora package |
+| --- | --- | --- | --- |
+| `avahi-browse` | Finding servers that announce themselves | `avahi-utils` | `avahi-tools` |
+| `smbclient` | Listing SMB shares | `smbclient` | `samba-client` |
+| `showmount` | Listing NFS exports | `nfs-common` | `nfs-utils` |
+
+To install them:
+
+```bash
+# Debian
+sudo apt install avahi-utils smbclient nfs-common
+
+# Fedora
+sudo dnf install avahi-tools samba-client nfs-utils
+```
+
+A server with no listed shares can still be selected, and you can type the share name yourself.
 
 ## What it changes on your system
 
@@ -99,5 +123,3 @@ The package is written to `dist/`. Pushing a tag such as `v1.0.0` runs the GitHu
 ## License
 
 GPLv3 — see [LICENSE](LICENSE).
-
-The Fedora package depends on `python3-pyqt6-base`, which only pulls in the base Qt libraries; the Debian package uses the PySide6 sub-packages the app needs (`python3-pyside6.qtcore`, `.qtgui`, `.qtwidgets`). The app runs with whichever binding is installed, PyQt6 preferred when both are present.
