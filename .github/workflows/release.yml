@@ -22,7 +22,7 @@ jobs:
           mkdir rpm && cp build/noarch/*.rpm packaging/netmount.repo rpm/
           dnf install -y rpm/*.rpm
           cd /usr/share/netmount
-          python3 -B -c "import netmount; from PySide6 import QtWidgets"
+          python3 -B -c "import netmount; from PyQt6 import QtWidgets"
       - name: Sign the package and build the DNF repository
         env:
           KEY: ${{ secrets.APT_SIGNING_KEY }}
@@ -52,6 +52,8 @@ jobs:
             apt-get install -y /dist/*.deb
             cd /usr/lib/netmount
             python3 -c "import netmount; from PySide6 import QtWidgets"
+            apt-get install -y python3-pyqt6
+            python3 -c "import netmount; from PyQt6 import QtWidgets"
           '
       - run: sudo apt-get update && sudo apt-get install -y apt-utils
       - name: Build the signed APT repository

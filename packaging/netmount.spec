@@ -2,7 +2,7 @@ Name:           netmount
 Version:        %{ver}
 Release:        1
 Summary:        Manage SMB and NFS shares in fstab
-License:        GPLv3
+License:        GPL-3.0-only
 URL:            https://github.com/Adde2000/Netmount
 BuildArch:      noarch
 

@@ -312,9 +312,10 @@ def search(host, user, password):
 # ---------- interface ----------
 
 def gui():
-    # PyQt6 is tried first: Fedora's python3-pyqt6-base only needs qtbase,
-    # while python3-pyside6 pulls in every Qt module. Debian ships the
-    # PySide6 sub-packages the app needs, so it keeps using PySide6 there.
+    # Use whichever binding is installed, PyQt6 preferred: Fedora's
+    # python3-pyqt6-base only needs qtbase, while python3-pyside6 pulls in
+    # every Qt module. Clean Debian installs (which lack PyQt6) use PySide6;
+    # systems that also have PyQt6 installed will use it here instead.
     try:
         from PyQt6.QtCore import Qt, QProcess, QTimer, QUrl
         from PyQt6.QtGui import QDesktopServices, QIcon
