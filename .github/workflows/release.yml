@@ -1,0 +1,61 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh packaging/build-deb.sh "${GITHUB_REF_NAME#v}"
+      - name: Test that it installs on Debian 13
+        run: |
+          docker run --rm -v "$PWD/dist:/dist" debian:trixie sh -ec '
+            apt-get update
+            apt-get install -y /dist/*.deb
+            cd /usr/lib/netmount
+            python3 -c "import netmount; from PySide6 import QtWidgets"
+          '
+      - name: Build the signed APT repository
+        env:
+          KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          echo "$KEY" | gpg --batch --import
+          mkdir site
+          cp dist/*.deb site/
+          cd site
+          apt-ftparchive packages . > Packages
+          gzip -k Packages
+          apt-ftparchive release . > ../Release
+          mv ../Release .
+          gpg --batch --yes --clearsign -o InRelease Release
+          gpg --batch --yes --armor --detach-sign -o Release.gpg Release
+          gpg --armor --export > netmount.asc
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v5
+      - name: Attach the package to a GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir dist && cd dist
+          curl -fsSLO "${{ steps.pages.outputs.page_url }}netmount_${GITHUB_REF_NAME#v}_all.deb"
+          gh release create "$GITHUB_REF_NAME" *.deb --repo "$GITHUB_REPOSITORY" --generate-notes
