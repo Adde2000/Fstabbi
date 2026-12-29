@@ -1,4 +1,4 @@
-# NetMount
+# Fstabbi
 
 A small Qt app for managing SMB (Windows/Samba) and NFS network shares in `/etc/fstab` on Linux, styled after KDE Plasma's Breeze theme.
 
@@ -22,10 +22,10 @@ This way, you get updates with the rest of your system.
 sudo apt update
 sudo apt install curl ca-certificates
 sudo mkdir -p /etc/apt/keyrings
-sudo curl -fsSL https://adde2000.github.io/Netmount/netmount.asc -o /etc/apt/keyrings/netmount.asc
-echo "deb [signed-by=/etc/apt/keyrings/netmount.asc] https://adde2000.github.io/Netmount ./" | sudo tee /etc/apt/sources.list.d/netmount.list
+sudo curl -fsSL https://adde2000.github.io/Fstabbi/fstabbi.asc -o /etc/apt/keyrings/fstabbi.asc
+echo "deb [signed-by=/etc/apt/keyrings/fstabbi.asc] https://adde2000.github.io/Fstabbi ./" | sudo tee /etc/apt/sources.list.d/fstabbi.list
 sudo apt update
-sudo apt install netmount
+sudo apt install fstabbi
 ```
 
 To update later:
@@ -36,10 +36,10 @@ sudo apt update && sudo apt upgrade
 
 ### From a downloaded package
 
-Download the `.deb` from the [releases page](https://github.com/Adde2000/Netmount/releases), then run this in the download folder:
+Download the `.deb` from the [releases page](https://github.com/Adde2000/Fstabbi/releases), then run this in the download folder:
 
 ```bash
-sudo apt install ./netmount_*_all.deb
+sudo apt install ./fstabbi_*_all.deb
 ```
 
 Packages installed this way only update automatically if you also add the APT repository.
@@ -47,21 +47,19 @@ Packages installed this way only update automatically if you also add the APT re
 ## Install on Fedora
 
 ```bash
-sudo curl -fsSL https://adde2000.github.io/Netmount/rpm/netmount.repo -o /etc/yum.repos.d/netmount.repo
-sudo dnf install netmount
+sudo curl -fsSL https://adde2000.github.io/Fstabbi/rpm/fstabbi.repo -o /etc/yum.repos.d/fstabbi.repo
+sudo dnf install fstabbi
 ```
 
 Accept the signing key when asked. Updates arrive with `sudo dnf upgrade`.
 
-On Silverblue, Kinoite and other Atomic editions, run the same `curl` command, then `sudo rpm-ostree install netmount` and reboot.
+On Silverblue, Kinoite and other Atomic editions, run the same `curl` command, then `sudo rpm-ostree install fstabbi` and reboot.
 
-You can also download the `.rpm` from the [releases page](https://github.com/Adde2000/Netmount/releases) and run `sudo dnf install ./netmount-*.noarch.rpm`.
-
-The Fedora package depends on `python3-pyqt6-base`, which only pulls in the base Qt libraries; the Debian package uses the PySide6 sub-packages the app needs (`python3-pyside6.qtcore`, `.qtgui`, `.qtwidgets`). The app runs with whichever binding is installed, PyQt6 preferred when both are present.
+You can also download the `.rpm` from the [releases page](https://github.com/Adde2000/Fstabbi/releases) and run `sudo dnf install ./fstabbi-*.noarch.rpm`.
 
 ## Usage
 
-Start **NetMount** from your application menu, or run `netmount`. Run it as your normal user, not with `sudo`. It asks for your password when it needs to change the system.
+Start **Fstabbi** from your application menu, or run `fstabbi`. Run it as your normal user, not with `sudo`. It asks for your password when it needs to change the system.
 
 - **Add share:** enter the share (`//server/share` or `server:/path`) and a folder inside `/mnt` or `/media`.
 - **Search network:** find servers and shares. Only scan networks you are allowed to.
@@ -91,9 +89,9 @@ A server with no listed shares can still be selected, and you can type the share
 
 ## What it changes on your system
 
-- Edits `/etc/fstab`, keeping a copy of the previous version in `/etc/fstab.netmount.bak`.
-- Stores SMB sign-in details entered in the app in root-only files under `/etc/netmount-creds`.
-- Marks shares it adds with a `# netmount` comment. Only these have a **Remove** button. Delete other entries from `/etc/fstab` by hand.
+- Edits `/etc/fstab`, keeping a copy of the previous version in `/etc/fstab.fstabbi.bak`.
+- Stores SMB sign-in details entered in the app in root-only files under `/etc/fstabbi-creds`.
+- Marks shares it adds with a `# fstabbi` comment. Only these have a **Remove** button. Delete other entries from `/etc/fstab` by hand.
 
 Passwords already written directly in `fstab` stay there, and in the backup, until replaced.
 
@@ -101,12 +99,12 @@ Passwords already written directly in `fstab` stay there, and in the backup, unt
 
 ```bash
 # Debian
-sudo apt remove netmount
-sudo rm -f /etc/apt/sources.list.d/netmount.list /etc/apt/keyrings/netmount.asc
+sudo apt remove fstabbi
+sudo rm -f /etc/apt/sources.list.d/fstabbi.list /etc/apt/keyrings/fstabbi.asc
 
 # Fedora
-sudo dnf remove netmount
-sudo rm -f /etc/yum.repos.d/netmount.repo
+sudo dnf remove fstabbi
+sudo rm -f /etc/yum.repos.d/fstabbi.repo
 ```
 
 Your `fstab` entries and saved sign-in files are not removed, so your shares keep working. Remove unwanted shares in the app before uninstalling.
@@ -115,7 +113,7 @@ Your `fstab` entries and saved sign-in files are not removed, so your shares kee
 
 ```bash
 sh packaging/build-deb.sh 1.0.0
-rpmbuild -bb packaging/netmount.spec --define "ver 1.0.0" --define "_sourcedir $PWD" --define "_rpmdir $PWD/dist"
+rpmbuild -bb packaging/fstabbi.spec --define "ver 1.0.0" --define "_sourcedir $PWD" --define "_rpmdir $PWD/dist"
 ```
 
 The package is written to `dist/`. Pushing a tag such as `v1.0.0` runs the GitHub Actions workflow, which builds both packages, publishes the APT and DNF repositories and creates a release.
@@ -123,3 +121,5 @@ The package is written to `dist/`. Pushing a tag such as `v1.0.0` runs the GitHu
 ## License
 
 GPLv3 — see [LICENSE](LICENSE).
+
+The Fedora package depends on `python3-pyqt6-base`, which only pulls in the base Qt libraries; the Debian package uses the PySide6 sub-packages the app needs (`python3-pyside6.qtcore`, `.qtgui`, `.qtwidgets`). The app runs with whichever binding is installed, PyQt6 preferred when both are present.

@@ -15,22 +15,22 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build and test-install the RPM
         run: |
-          rpmbuild -bb packaging/netmount.spec \
+          rpmbuild -bb packaging/fstabbi.spec \
             --define "ver ${GITHUB_REF_NAME#v}" \
             --define "_sourcedir $PWD" \
             --define "_rpmdir $PWD/build"
-          mkdir rpm && cp build/noarch/*.rpm packaging/netmount.repo rpm/
+          mkdir rpm && cp build/noarch/*.rpm packaging/fstabbi.repo rpm/
           dnf install -y rpm/*.rpm
-          cd /usr/share/netmount
-          python3 -B -c "import netmount; from PyQt6 import QtWidgets"
+          cd /usr/share/fstabbi
+          python3 -B -c "import fstabbi; from PyQt6 import QtWidgets"
       - name: Sign the package and build the DNF repository
         env:
           KEY: ${{ secrets.APT_SIGNING_KEY }}
         run: |
           echo "$KEY" | gpg --batch --import
-          rpmsign --define "_openpgp_sign gpg" --define "_gpg_name NetMount APT" --addsign rpm/*.rpm
-          gpg --armor --export > /tmp/netmount.asc
-          rpm --import /tmp/netmount.asc
+          rpmsign --define "_openpgp_sign gpg" --define "_gpg_name Fstabbi APT" --addsign rpm/*.rpm
+          gpg --armor --export > /tmp/fstabbi.asc
+          rpm --import /tmp/fstabbi.asc
           rpm -K rpm/*.rpm
           createrepo_c rpm
           gpg --batch --yes --armor --detach-sign rpm/repodata/repomd.xml
@@ -50,10 +50,10 @@ jobs:
           docker run --rm -v "$PWD/dist:/dist" debian:trixie sh -ec '
             apt-get update
             apt-get install -y /dist/*.deb
-            cd /usr/lib/netmount
-            python3 -c "import netmount; from PySide6 import QtWidgets"
+            cd /usr/lib/fstabbi
+            python3 -c "import fstabbi; from PySide6 import QtWidgets"
             apt-get install -y python3-pyqt6
-            python3 -c "import netmount; from PyQt6 import QtWidgets"
+            python3 -c "import fstabbi; from PyQt6 import QtWidgets"
           '
       - run: sudo apt-get update && sudo apt-get install -y apt-utils
       - name: Build the signed APT repository
@@ -67,15 +67,15 @@ jobs:
           apt-ftparchive packages . > Packages
           gzip -k Packages
           apt-ftparchive \
-            -o APT::FTPArchive::Release::Origin=NetMount \
-            -o APT::FTPArchive::Release::Label=NetMount \
+            -o APT::FTPArchive::Release::Origin=Fstabbi \
+            -o APT::FTPArchive::Release::Label=Fstabbi \
             -o APT::FTPArchive::Release::Suite=dev \
             -o APT::FTPArchive::Release::Codename=dev \
             release . > ../Release
           mv ../Release .
           gpg --batch --yes --clearsign -o InRelease Release
           gpg --batch --yes --armor --detach-sign -o Release.gpg Release
-          gpg --armor --export > netmount.asc
+          gpg --armor --export > fstabbi.asc
       - uses: actions/download-artifact@v8
         with:
           name: rpm
@@ -102,6 +102,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir dist && cd dist
-          curl -fsSLO "${{ steps.pages.outputs.page_url }}netmount_${GITHUB_REF_NAME#v}_all.deb"
-          curl -fsSLO "${{ steps.pages.outputs.page_url }}rpm/netmount-${GITHUB_REF_NAME#v}-1.noarch.rpm"
+          curl -fsSLO "${{ steps.pages.outputs.page_url }}fstabbi_${GITHUB_REF_NAME#v}_all.deb"
+          curl -fsSLO "${{ steps.pages.outputs.page_url }}rpm/fstabbi-${GITHUB_REF_NAME#v}-1.noarch.rpm"
           gh release create "$GITHUB_REF_NAME" *.deb *.rpm --repo "$GITHUB_REPOSITORY" --generate-notes

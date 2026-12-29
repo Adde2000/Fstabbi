@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""NetMount: manage SMB/NFS shares in /etc/fstab. Run as your normal user."""
+"""Fstabbi: manage SMB/NFS shares in /etc/fstab. Run as your normal user."""
 import json, os, re, shutil, socket, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 FSTAB = "/etc/fstab"
-CREDS = "/etc/netmount-creds"
-TAG = "# netmount"          # marks the entries this app owns
+CREDS = "/etc/fstabbi-creds"
+TAG = "# fstabbi"          # marks the entries this app owns
 VERSION = "development"     # replaced with the tag when packaged
 TYPES = ("cifs", "nfs", "nfs4")
 # resolved paths; Fedora Atomic links /mnt to /var/mnt and /media to /run/media
@@ -58,7 +58,7 @@ def run(*cmd):
 
 
 def write_fstab(lines):
-    shutil.copy2(FSTAB, FSTAB + ".netmount.bak")
+    shutil.copy2(FSTAB, FSTAB + ".fstabbi.bak")
     fd, tmp = tempfile.mkstemp(dir="/etc", prefix="fstab.")
     with os.fdopen(fd, "w") as f:
         f.write("\n".join(lines) + "\n")
@@ -312,16 +312,13 @@ def search(host, user, password):
 # ---------- interface ----------
 
 def gui():
-    # Use whichever binding is installed, PyQt6 preferred: Fedora's
-    # python3-pyqt6-base only needs qtbase, while python3-pyside6 pulls in
-    # every Qt module. Clean Debian installs (which lack PyQt6) use PySide6;
-    # systems that also have PyQt6 installed will use it here instead.
+    # Use whichever binding is installed, PyQt6 preferred (smaller on Fedora)
     try:
         from PyQt6.QtCore import Qt, QProcess, QTimer, QUrl
         from PyQt6.QtGui import QDesktopServices, QIcon
         from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFormLayout,
-            QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
-            QVBoxLayout, QWidget)
+            QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+            QMessageBox, QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
         # PyQt6 enums are scoped, PySide6 ones are not
         PlainText = Qt.TextFormat.PlainText
         NoFrame = QFrame.Shape.NoFrame
@@ -332,8 +329,8 @@ def gui():
         from PySide6.QtCore import Qt, QProcess, QTimer, QUrl
         from PySide6.QtGui import QDesktopServices, QIcon
         from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFormLayout,
-            QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
-            QVBoxLayout, QWidget)
+            QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+            QMessageBox, QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
         PlainText, NoFrame = Qt.PlainText, QFrame.NoFrame
         Yes, Password = QMessageBox.Yes, QLineEdit.Password
         UserRole = Qt.UserRole
@@ -370,6 +367,9 @@ def gui():
         QListWidget {{ border:1px solid {border}; border-radius:5px; }}
         QListWidget::item {{ padding:6px; }}
         QListWidget::item:selected {{ background:#3daee9; color:white; }}
+        QTabWidget::pane {{ border:1px solid {border}; }}
+        QTabBar::tab {{ padding:6px 14px; border-bottom:2px solid transparent; }}
+        QTabBar::tab:selected {{ border-bottom-color:#3daee9; }}
     """)
 
     def label(text, name="muted"):
@@ -388,7 +388,7 @@ def gui():
         return b
 
     win = QWidget()
-    win.setWindowTitle("Network Shares — NetMount")
+    win.setWindowTitle("Network Shares — Fstabbi")
     win.resize(860, 540)
     root = QVBoxLayout(win)
     root.setContentsMargins(0, 0, 0, 0)
@@ -446,10 +446,10 @@ def gui():
              lambda: QMessageBox.information(win, "Daemon reloaded", "systemd has reread its configuration."))
 
     def about():
-        QMessageBox.about(win, "About NetMount",
-                          f"<h3>NetMount</h3><p>Version {VERSION}</p>"
+        QMessageBox.about(win, "About Fstabbi",
+                          f"<h3>Fstabbi</h3><p>Version {VERSION}</p>"
                           "<p>Manage SMB and NFS shares in fstab.</p>"
-                          "<p><a href='https://github.com/Adde2000/Netmount'>Project on GitHub</a></p>")
+                          "<p><a href='https://github.com/Adde2000/Fstabbi'>Project on GitHub</a></p>")
 
     def refresh():
         body = QWidget()
@@ -497,8 +497,8 @@ def gui():
         """Add a share, or edit the options of an existing entry."""
         dlg = QDialog(win)
         dlg.setWindowTitle("Edit share" if entry else "Add share")
-        dlg.setMinimumWidth(520)
-        form = QFormLayout(dlg)
+        basic = QWidget()
+        form = QFormLayout(basic)
         kind = QComboBox()
         kind.addItem("Windows / Samba (SMB)", "cifs")
         kind.addItem("NFS", "nfs")
@@ -516,7 +516,7 @@ def gui():
 
         more = QWidget()
         grid = QGridLayout(more)
-        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setContentsMargins(10, 10, 10, 10)
         checks, fields = {}, {}
 
         def parts():
@@ -582,24 +582,6 @@ def gui():
                 options.setText(base + (f",uid={os.getuid()},gid={os.getgid()},iocharset=utf8"
                                         if smb else ""))
 
-        area = QScrollArea()
-        area.setWidgetResizable(True)
-        area.setFrameShape(NoFrame)
-        area.setWidget(more)
-        area.setMinimumWidth(more.sizeHint().width() + 30)
-        area.setMinimumHeight(220)
-
-        def toggle_advanced():
-            area.setVisible(area.isHidden())
-            dlg.setMaximumHeight(win.screen().availableGeometry().height() - 60)
-            form.activate()
-            dlg.adjustSize()
-
-        toggle = button("Advanced options", toggle_advanced)
-        form.addRow(toggle)
-        form.addRow(area)
-        area.hide()
-
         def change_type():
             switch()
             if entry:   # drop or add the options that only apply to one type
@@ -636,7 +618,19 @@ def gui():
                                      if not secret_option(o)))
             dump.setCurrentText(str(entry["dump"]))
             passno.setCurrentText(str(entry["passno"]))
-        form.addRow(button("Save changes" if entry else "Add and mount", lambda: call(dict(
+        # The dialog keeps one size; each tab scrolls if it does not fit
+        outer = QVBoxLayout(dlg)
+        tabs = QTabWidget()
+        for title, page in (("Basic", basic), ("Advanced options", more)):
+            area = QScrollArea()
+            area.setWidgetResizable(True)
+            area.setFrameShape(NoFrame)
+            area.setWidget(page)
+            tabs.addTab(area, title)
+        outer.addWidget(tabs)
+        room = win.screen().availableGeometry()
+        dlg.resize(min(600, room.width() - 40), min(480, room.height() - 120))
+        outer.addWidget(button("Save changes" if entry else "Add and mount", lambda: call(dict(
             action="edit" if entry else "add",
             **({"original": entry["target"]} if entry else {}), type=kind.currentData(), source=source.text(),
             target=target.text(), user=user.text(), password=password.text(),
