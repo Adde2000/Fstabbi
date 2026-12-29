@@ -2,12 +2,11 @@ Name:           netmount
 Version:        %{ver}
 Release:        1
 Summary:        Manage SMB and NFS shares in fstab
-# Replace once the project has a license
-License:        LicenseRef-Unspecified
+License:        GPL-3.0-only
 URL:            https://github.com/Adde2000/Netmount
 BuildArch:      noarch
 
-Requires:       python3 python3-pyside6 /usr/bin/pkexec systemd cifs-utils nfs-utils
+Requires:       python3 python3-pyqt6-base /usr/bin/pkexec systemd cifs-utils nfs-utils
 Recommends:     samba-client avahi-tools breeze-icon-theme qt6-qtsvg xdg-utils
 
 %description
