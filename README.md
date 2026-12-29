@@ -95,3 +95,9 @@ rpmbuild -bb packaging/netmount.spec --define "ver 1.0.0" --define "_sourcedir $
 ```
 
 The package is written to `dist/`. Pushing a tag such as `v1.0.0` runs the GitHub Actions workflow, which builds both packages, publishes the APT and DNF repositories and creates a release.
+
+## License
+
+GPLv3 — see [LICENSE](LICENSE).
+
+The Fedora package depends on `python3-pyqt6-base`, which only pulls in the base Qt libraries; the Debian package uses the PySide6 sub-packages the app needs (`python3-pyside6.qtcore`, `.qtgui`, `.qtwidgets`). The app runs with whichever binding is installed.

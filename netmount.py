@@ -312,11 +312,30 @@ def search(host, user, password):
 # ---------- interface ----------
 
 def gui():
-    from PySide6.QtCore import Qt, QProcess, QTimer, QUrl
-    from PySide6.QtGui import QDesktopServices, QIcon
-    from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFormLayout,
-        QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
-        QVBoxLayout, QWidget)
+    # PyQt6 is tried first: Fedora's python3-pyqt6-base only needs qtbase,
+    # while python3-pyside6 pulls in every Qt module. Debian ships the
+    # PySide6 sub-packages the app needs, so it keeps using PySide6 there.
+    try:
+        from PyQt6.QtCore import Qt, QProcess, QTimer, QUrl
+        from PyQt6.QtGui import QDesktopServices, QIcon
+        from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFormLayout,
+            QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
+            QVBoxLayout, QWidget)
+        # PyQt6 enums are scoped, PySide6 ones are not
+        PlainText = Qt.TextFormat.PlainText
+        NoFrame = QFrame.Shape.NoFrame
+        Yes = QMessageBox.StandardButton.Yes
+        Password = QLineEdit.EchoMode.Password
+        UserRole = Qt.ItemDataRole.UserRole
+    except ImportError:
+        from PySide6.QtCore import Qt, QProcess, QTimer, QUrl
+        from PySide6.QtGui import QDesktopServices, QIcon
+        from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFormLayout,
+            QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
+            QVBoxLayout, QWidget)
+        PlainText, NoFrame = Qt.PlainText, QFrame.NoFrame
+        Yes, Password = QMessageBox.Yes, QLineEdit.Password
+        UserRole = Qt.UserRole
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
@@ -355,7 +374,7 @@ def gui():
     def label(text, name="muted"):
         w = QLabel(text)
         w.setObjectName(name)
-        w.setTextFormat(Qt.PlainText)
+        w.setTextFormat(PlainText)
         return w
 
     def button(text, slot, primary=False, icon=None):
@@ -382,7 +401,7 @@ def gui():
     head.addStretch()
     scroll = QScrollArea()
     scroll.setWidgetResizable(True)
-    scroll.setFrameShape(QFrame.NoFrame)
+    scroll.setFrameShape(NoFrame)
     status = label("")
     status.setWordWrap(True)
 
@@ -412,7 +431,7 @@ def gui():
 
     def remove(target):
         if QMessageBox.question(win, "Remove share",
-                f"Unmount {target} and remove it from fstab?") == QMessageBox.Yes:
+                f"Unmount {target} and remove it from fstab?") == Yes:
             call({"action": "remove", "target": target}, win)
 
     def browse(target):
@@ -485,7 +504,7 @@ def gui():
         source, target, user, password, options = (QLineEdit() for _ in range(5))
         target.setPlaceholderText("/mnt/media")
         user.setPlaceholderText("Leave empty for guest access")
-        password.setEchoMode(QLineEdit.Password)
+        password.setEchoMode(Password)
         for name, w in (("Type", kind), ("Share", source), ("Folder", target),
                         ("Username", user), ("Password", password)):
             form.addRow(name, w)
@@ -618,7 +637,7 @@ def gui():
         host, user, password = QLineEdit(), QLineEdit(), QLineEdit()
         host.setPlaceholderText("Leave empty to search the local network")
         user.setPlaceholderText("Optional, for protected SMB shares")
-        password.setEchoMode(QLineEdit.Password)
+        password.setEchoMode(Password)
         results = QListWidget()
         for name, w in (("Server", host), ("Username", user), ("Password", password)):
             form.addRow(name, w)
@@ -642,14 +661,14 @@ def gui():
             for kind, text in job[0].result():
                 item = QListWidgetItem(text if kind else
                                        f"{text}: no shares listed (select to enter one)")
-                item.setData(Qt.UserRole, (kind, text))
+                item.setData(UserRole, (kind, text))
                 results.addItem(item)
             if not results.count():
                 results.addItem("No servers found. Enter a server name or address above.")
 
         def use():
             item = results.currentItem()
-            data = item.data(Qt.UserRole) if item else None
+            data = item.data(UserRole) if item else None
             if not data and host.text().strip():
                 data = (None, host.text().strip())      # use the typed address
             if not data:
