@@ -7,7 +7,40 @@ permissions:
   contents: read
 
 jobs:
+  rpm:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - run: dnf install -y rpm-build rpm-sign createrepo_c gnupg2
+      - uses: actions/checkout@v7
+      - name: Build and test-install the RPM
+        run: |
+          rpmbuild -bb packaging/netmount.spec \
+            --define "ver ${GITHUB_REF_NAME#v}" \
+            --define "_sourcedir $PWD" \
+            --define "_rpmdir $PWD/build"
+          mkdir rpm && cp build/noarch/*.rpm packaging/netmount.repo rpm/
+          dnf install -y rpm/*.rpm
+          cd /usr/share/netmount
+          python3 -B -c "import netmount; from PySide6 import QtWidgets"
+      - name: Sign the package and build the DNF repository
+        env:
+          KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          echo "$KEY" | gpg --batch --import
+          rpmsign --define "_openpgp_sign gpg" --define "_gpg_name NetMount APT" --addsign rpm/*.rpm
+          gpg --armor --export > /tmp/netmount.asc
+          rpm --import /tmp/netmount.asc
+          rpm -K rpm/*.rpm
+          createrepo_c rpm
+          gpg --batch --yes --armor --detach-sign rpm/repodata/repomd.xml
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm
+          path: rpm
+
   build:
+    needs: rpm
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -36,6 +69,10 @@ jobs:
           gpg --batch --yes --clearsign -o InRelease Release
           gpg --batch --yes --armor --detach-sign -o Release.gpg Release
           gpg --armor --export > netmount.asc
+      - uses: actions/download-artifact@v8
+        with:
+          name: rpm
+          path: site/rpm
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
@@ -59,4 +96,5 @@ jobs:
         run: |
           mkdir dist && cd dist
           curl -fsSLO "${{ steps.pages.outputs.page_url }}netmount_${GITHUB_REF_NAME#v}_all.deb"
-          gh release create "$GITHUB_REF_NAME" *.deb --repo "$GITHUB_REPOSITORY" --generate-notes
+          curl -fsSLO "${{ steps.pages.outputs.page_url }}rpm/netmount-${GITHUB_REF_NAME#v}-1.noarch.rpm"
+          gh release create "$GITHUB_REF_NAME" *.deb *.rpm --repo "$GITHUB_REPOSITORY" --generate-notes

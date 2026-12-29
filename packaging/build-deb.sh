@@ -6,6 +6,7 @@ ROOT=$(mktemp -d)
 chmod 755 "$ROOT"
 mkdir -p "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/usr/share/applications" dist
 install -Dm644 netmount.py "$ROOT/usr/lib/netmount/netmount.py"
+sed -i "s/^VERSION = .*/VERSION = \"$VERSION\"/" "$ROOT/usr/lib/netmount/netmount.py"
 
 printf '#!/bin/sh\nexec /usr/bin/python3 /usr/lib/netmount/netmount.py "$@"\n' > "$ROOT/usr/bin/netmount"
 chmod 755 "$ROOT/usr/bin/netmount"

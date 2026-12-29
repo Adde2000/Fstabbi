@@ -44,6 +44,19 @@ sudo apt install ./netmount_*_all.deb
 
 Packages installed this way only update automatically if you also add the APT repository.
 
+## Install on Fedora
+
+```bash
+sudo curl -fsSL https://adde2000.github.io/Netmount/rpm/netmount.repo -o /etc/yum.repos.d/netmount.repo
+sudo dnf install netmount
+```
+
+Accept the signing key when asked. Updates arrive with `sudo dnf upgrade`.
+
+On Silverblue, Kinoite and other Atomic editions, run the same `curl` command, then `sudo rpm-ostree install netmount` and reboot.
+
+You can also download the `.rpm` from the [releases page](https://github.com/Adde2000/Netmount/releases) and run `sudo dnf install ./netmount-*.noarch.rpm`.
+
 ## Usage
 
 Start **NetMount** from your application menu, or run `netmount`. Run it as your normal user, not with `sudo`. It asks for your password when it needs to change the system.
@@ -63,8 +76,13 @@ Passwords already written directly in `fstab` stay there, and in the backup, unt
 ## Uninstall
 
 ```bash
+# Debian
 sudo apt remove netmount
 sudo rm -f /etc/apt/sources.list.d/netmount.list /etc/apt/keyrings/netmount.asc
+
+# Fedora
+sudo dnf remove netmount
+sudo rm -f /etc/yum.repos.d/netmount.repo
 ```
 
 Your `fstab` entries and saved sign-in files are not removed, so your shares keep working. Remove unwanted shares in the app before uninstalling.
@@ -73,6 +91,7 @@ Your `fstab` entries and saved sign-in files are not removed, so your shares kee
 
 ```bash
 sh packaging/build-deb.sh 1.0.0
+rpmbuild -bb packaging/netmount.spec --define "ver 1.0.0" --define "_sourcedir $PWD" --define "_rpmdir $PWD/dist"
 ```
 
-The package is written to `dist/`. Pushing a tag such as `v1.0.0` runs the GitHub Actions workflow, which builds the package, publishes the APT repository and creates a release.
+The package is written to `dist/`. Pushing a tag such as `v1.0.0` runs the GitHub Actions workflow, which builds both packages, publishes the APT and DNF repositories and creates a release.

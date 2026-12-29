@@ -6,7 +6,10 @@ from concurrent.futures import ThreadPoolExecutor
 FSTAB = "/etc/fstab"
 CREDS = "/etc/netmount-creds"
 TAG = "# netmount"          # marks the entries this app owns
+VERSION = "development"     # replaced with the tag when packaged
 TYPES = ("cifs", "nfs", "nfs4")
+# resolved paths; Fedora Atomic links /mnt to /var/mnt and /media to /run/media
+ALLOWED = ("/mnt/", "/media/", "/var/mnt/", "/run/media/")
 # inside a Flatpak, system commands and files have to be reached on the host
 FLATPAK = os.path.exists("/.flatpak-info")
 HOST = ["flatpak-spawn", "--host"] if FLATPAK else []
@@ -106,7 +109,7 @@ def edit(d, s):
         old = f.read().splitlines()
     if target != s["target"]:       # only a new folder has to meet these rules
         target = os.path.realpath(target)
-        if not target.startswith(("/mnt/", "/media/")):
+        if not target.startswith(ALLOWED):
             raise ValueError("A new folder must be inside /mnt or /media.")
         if any(x["target"] == target for x in shares()):
             raise ValueError("That folder is already used in fstab.")
@@ -183,7 +186,7 @@ def add(d):
     if kind not in ("cifs", "nfs") or not re.fullmatch(pattern, source):
         raise ValueError("Use //server/share for SMB or server:/path for NFS.")
     target = os.path.realpath(target)
-    if not target.startswith(("/mnt/", "/media/")):
+    if not target.startswith(ALLOWED):
         raise ValueError("The folder must be inside /mnt or /media.")
     with open(FSTAB) as f:
         lines = f.read().splitlines()
@@ -421,6 +424,12 @@ def gui():
     def reload_daemon():
         call({"action": "reload"}, win,
              lambda: QMessageBox.information(win, "Daemon reloaded", "systemd has reread its configuration."))
+
+    def about():
+        QMessageBox.about(win, "About NetMount",
+                          f"<h3>NetMount</h3><p>Version {VERSION}</p>"
+                          "<p>Manage SMB and NFS shares in fstab.</p>"
+                          "<p><a href='https://github.com/Adde2000/Netmount'>Project on GitHub</a></p>")
 
     def refresh():
         body = QWidget()
@@ -669,6 +678,7 @@ def gui():
     head.addWidget(button("Reload daemon", reload_daemon, icon="system-reboot"))
     head.addWidget(button("Search network", search_dialog, icon="network-workgroup"))
     head.addWidget(button("Add share", share_dialog, icon="list-add"))
+    head.addWidget(button("About", about, icon="help-about"))
     root.addWidget(scroll, 1)
     root.addWidget(status)
     refresh()
