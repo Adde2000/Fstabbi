@@ -582,10 +582,24 @@ def gui():
                 options.setText(base + (f",uid={os.getuid()},gid={os.getgid()},iocharset=utf8"
                                         if smb else ""))
 
-        toggle = button("Advanced options", lambda: (more.setVisible(more.isHidden()), dlg.adjustSize()))
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(NoFrame)
+        area.setWidget(more)
+        area.setMinimumWidth(more.sizeHint().width() + 30)
+        area.setMinimumHeight(220)
+
+        def toggle_advanced():
+            area.setVisible(area.isHidden())
+            dlg.setMaximumHeight(win.screen().availableGeometry().height() - 60)
+            form.activate()
+            dlg.adjustSize()
+
+        toggle = button("Advanced options", toggle_advanced)
         form.addRow(toggle)
-        form.addRow(more)
-        more.hide()
+        form.addRow(area)
+        area.hide()
+
         def change_type():
             switch()
             if entry:   # drop or add the options that only apply to one type
