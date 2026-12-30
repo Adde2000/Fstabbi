@@ -62,6 +62,26 @@ def run(*cmd):
     return r.stdout.strip()
 
 
+AUTOMOUNT = "x-systemd.automount"
+
+
+def arm(target, options):
+    """Start the automount unit, if the share uses one. It must not be mounted."""
+    if AUTOMOUNT in options:
+        unit = run("systemd-escape", "-p", "--suffix=automount", target)
+        subprocess.run(["systemctl", "start", unit], capture_output=True)
+
+
+def mount_share(target, options):
+    arm(target, options)
+    if AUTOMOUNT in options:
+        # starting the mount unit works while the automount is watching the folder
+        unit = run("systemd-escape", "-p", "--suffix=mount", target)
+        if subprocess.run(["systemctl", "start", unit], capture_output=True).returncode == 0:
+            return
+    run("mount", target)    # also gives a useful error message
+
+
 def backup_fstab():
     """Back up /etc/fstab before fstabbi rewrites it.
 
@@ -169,10 +189,10 @@ def edit(d, s):
             kept = [f"credentials={esc(new_cred)}"]
 
     line = f"{esc(source)} {esc(target)} {kind} {','.join(opts + kept)} {dump} {passno}"
+    mounted = s["mounted"]   # check before stopping automount, which can unmount the share
     unit = run("systemd-escape", "-p", "--suffix=automount", s["target"])
     subprocess.run(["systemctl", "stop", unit], capture_output=True)
-    mounted = any(x["target"] == s["target"] and x["mounted"] for x in shares())
-    if mounted:
+    if any(x["target"] == s["target"] and x["mounted"] for x in shares()):
         run("umount", s["target"])
 
     def save(path, content):
@@ -190,8 +210,8 @@ def edit(d, s):
         os.makedirs(target, exist_ok=True)
         snap = write_fstab(old[: s["line"]] + [line] + old[s["line"] + 1 :])
         run("mount", target)
-        if not mounted:
-            run("umount", target)
+        if not mounted or AUTOMOUNT in opts:
+            run("umount", target)    # an automount cannot start over a mounted share
     except Exception:
         write_fstab(old, backup=False)
         if snap and os.path.exists(snap):
@@ -202,12 +222,19 @@ def edit(d, s):
             elif os.path.exists(new_cred):
                 os.remove(new_cred)
         if mounted:
-            run("mount", s["target"])
+            mount_share(s["target"], s["options"].split(","))
+        else:
+            arm(s["target"], s["options"].split(","))
         raise
     rotate_snapshots()
     # drop this app's old credentials file once nothing refers to it
     if os.path.exists(own) and f"credentials={esc(own)}" not in "\n".join(old[: s["line"]] + [line] + old[s["line"] + 1 :]):
         os.remove(own)
+    if AUTOMOUNT in opts:
+        if mounted:
+            mount_share(target, opts)
+        else:
+            arm(target, opts)
 
 
 def add(d):
@@ -254,6 +281,9 @@ def add(d):
             os.remove(cred)
         raise
     rotate_snapshots()
+    if AUTOMOUNT in opts:
+        run("umount", target)
+        mount_share(target, opts)
 
 
 def helper():
@@ -270,7 +300,7 @@ def helper():
             if d["action"] == "edit":
                 edit(d, s)
             elif d["action"] == "mount":
-                run("mount", s["target"])
+                mount_share(s["target"], s["options"].split(","))
             elif d["action"] == "unmount":
                 run("umount", s["target"])
             elif d["action"] == "remove" and s["managed"]:
@@ -667,12 +697,31 @@ def gui():
         outer.addWidget(tabs)
         room = win.screen().availableGeometry()
         dlg.resize(min(600, room.width() - 40), min(480, room.height() - 120))
-        outer.addWidget(button("Save changes" if entry else "Add and mount", lambda: call(dict(
-            action="edit" if entry else "add",
-            **({"original": entry["target"]} if entry else {}), type=kind.currentData(), source=source.text(),
-            target=target.text(), user=user.text(), password=password.text(),
-            guest=guest.isChecked(), options=options.text(), dump=dump.currentText(), passno=passno.currentText()),
-            dlg, dlg.accept), True))
+
+        def state():
+            # sorted, so unticking and re-ticking a box doesn't count as a change
+            return (kind.currentData(), source.text().strip(), target.text().strip(),
+                    user.text(), password.text(), guest.isChecked(),
+                    sorted(o for o in options.text().strip().split(",") if o),
+                    dump.currentText(), passno.currentText())
+
+        initial = state()
+
+        def save_share():
+            if entry and state() == initial:
+                dlg.accept()    # nothing changed, so leave the system alone
+                return
+            data = dict(
+                action="edit" if entry else "add", type=kind.currentData(),
+                source=source.text(), target=target.text(), user=user.text(),
+                password=password.text(), guest=guest.isChecked(),
+                options=options.text(), dump=dump.currentText(),
+                passno=passno.currentText())
+            if entry:
+                data["original"] = entry["target"]
+            call(data, dlg, dlg.accept)
+
+        outer.addWidget(button("Save changes" if entry else "Add and mount", save_share, True))
         dlg.exec()
 
     def search_dialog():
