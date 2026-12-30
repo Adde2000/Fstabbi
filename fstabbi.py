@@ -82,6 +82,45 @@ def mount_share(target, options):
     run("mount", target)    # also gives a useful error message
 
 
+NEEDS_SIGNIN = 3    # helper exit code: the window should ask for a username and password
+
+
+def missing_signin(s):
+    """The share's credentials file if it no longer exists, otherwise None."""
+    for o in s["options"].split(","):
+        if o.startswith("credentials="):
+            path = unesc(o.partition("=")[2])
+            return None if os.path.exists(path) else path
+
+
+def signin(s, user, password):
+    """Recreate a missing sign-in file, then mount the share."""
+    path = missing_signin(s)
+    if not path or os.path.dirname(path) != CREDS:    # only ever write our own files
+        raise ValueError("Click Edit and enter the username and password there.")
+    if not user or any(c in user + password for c in "\r\n\0"):
+        raise ValueError("Enter a username and a password without line breaks.")
+    options = s["options"].split(",")
+    target = s["target"]
+    if AUTOMOUNT in options:    # stop it so a wrong password gives a clear error
+        for suffix in ("automount", "mount"):
+            unit = run("systemd-escape", "-p", f"--suffix={suffix}", target)
+            subprocess.run(["systemctl", "stop", unit], capture_output=True)
+            subprocess.run(["systemctl", "reset-failed", unit], capture_output=True)
+    os.makedirs(CREDS, mode=0o700, exist_ok=True)
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(f"username={user}\npassword={password}\n")
+    try:
+        run("mount", target)
+    except Exception:
+        os.remove(path)    # so the next attempt asks again
+        arm(target, options)
+        raise
+    if AUTOMOUNT in options:
+        run("umount", target)
+        mount_share(target, options)
+
+
 def backup_fstab():
     """Back up /etc/fstab before fstabbi rewrites it.
 
@@ -114,6 +153,31 @@ def write_fstab(lines, backup=True):
     os.replace(tmp, FSTAB)
     subprocess.run(["systemctl", "daemon-reload"], check=False)
     return snap
+
+
+def list_backups():
+    """Snapshots from newest to oldest, then the copy made before the first change."""
+    first = [PRISTINE_BAK] if os.path.exists(PRISTINE_BAK) else []
+    return sorted(glob.glob(SNAPSHOT_GLOB), reverse=True) + first
+
+
+def restore(path):
+    """Replace fstab with a backup. The current fstab is backed up first."""
+    content = read(path).splitlines()
+    if content == read(FSTAB).splitlines():
+        return
+    before = shares()
+    write_fstab(content)
+    rotate_snapshots()
+    after = shares()
+    kept = {s["target"] for s in after}
+    for s in before:    # stop watching folders that are no longer in fstab
+        if s["target"] not in kept and not s["mounted"] and AUTOMOUNT in s["options"].split(","):
+            unit = run("systemd-escape", "-p", "--suffix=automount", s["target"])
+            subprocess.run(["systemctl", "stop", unit], capture_output=True)
+    for s in after:
+        if not s["mounted"]:
+            arm(s["target"], s["options"].split(","))
 
 
 def cred_path(target):
@@ -293,13 +357,24 @@ def helper():
             add(d)
         elif d["action"] == "reload":
             run("systemctl", "daemon-reload")
+        elif d["action"] in ("restore", "delete_backup"):
+            if d["path"] not in list_backups():     # never touch any other file as root
+                raise ValueError("That backup no longer exists.")
+            if d["action"] == "restore":
+                restore(d["path"])
+            else:
+                os.remove(d["path"])
         else:
             s = next((s for s in shares() if s["target"] == d.get("original", d["target"])), None)
             if not s:
                 raise ValueError("That share is no longer in fstab.")
             if d["action"] == "edit":
                 edit(d, s)
+            elif d["action"] == "signin":
+                signin(s, d["user"], d["password"])
             elif d["action"] == "mount":
+                if missing_signin(s):
+                    sys.exit(NEEDS_SIGNIN)
                 mount_share(s["target"], s["options"].split(","))
             elif d["action"] == "unmount":
                 run("umount", s["target"])
@@ -385,7 +460,7 @@ def gui():
         from PyQt6.QtGui import QDesktopServices, QIcon
         from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFormLayout,
             QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-            QMessageBox, QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
+            QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
         # PyQt6 enums are scoped, PySide6 ones are not
         PlainText = Qt.TextFormat.PlainText
         NoFrame = QFrame.Shape.NoFrame
@@ -397,7 +472,7 @@ def gui():
         from PySide6.QtGui import QDesktopServices, QIcon
         from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFormLayout,
             QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-            QMessageBox, QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
+            QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
         PlainText, NoFrame = Qt.PlainText, QFrame.NoFrame
         Yes, Password = QMessageBox.Yes, QLineEdit.Password
         UserRole = Qt.UserRole
@@ -431,6 +506,10 @@ def gui():
         QFrame#toolbar QPushButton:hover {{ border-color:#3daee9; }}
         QLineEdit, QComboBox {{ background:{view}; border:1px solid {border}; border-radius:5px; padding:5px; }}
         QLineEdit:focus, QComboBox:focus {{ border-color:#3daee9; }}
+        QMenu {{ background:{view}; border:1px solid {border}; padding:4px; }}
+        QMenu::item {{ padding:6px 24px; }}
+        QMenu::item:selected {{ background:#3daee9; color:white; }}
+        QPlainTextEdit {{ background:{view}; border:1px solid {border}; border-radius:5px; font-family:monospace; }}
         QListWidget {{ border:1px solid {border}; border-radius:5px; }}
         QListWidget::item {{ padding:6px; }}
         QListWidget::item:selected {{ background:#3daee9; color:white; }}
@@ -485,6 +564,8 @@ def gui():
             status.setText("")
             if code == 0:
                 done()
+            elif code == NEEDS_SIGNIN:
+                signin_dialog(data["target"])
             elif code != 126:   # 126 means the password prompt was dismissed
                 QMessageBox.warning(parent, "Could not complete", err or "Authorization failed.")
             refresh()
@@ -496,6 +577,20 @@ def gui():
         p.start(cmd[0], cmd[1:])
         p.write(json.dumps(data).encode())
         p.closeWriteChannel()
+
+    def signin_dialog(target):
+        dlg = QDialog(win)
+        dlg.setWindowTitle("Sign in")
+        form = QFormLayout(dlg)
+        form.addRow(label(f"The saved sign-in for {target} is gone. Enter it again."))
+        user, password = QLineEdit(), QLineEdit()
+        password.setEchoMode(Password)
+        form.addRow("Username", user)
+        form.addRow("Password", password)
+        form.addRow(button("Mount", lambda: call(
+            {"action": "signin", "target": target, "user": user.text(),
+             "password": password.text()}, dlg, dlg.accept), True))
+        dlg.exec()
 
     def remove(target):
         if QMessageBox.question(win, "Remove share",
@@ -517,6 +612,89 @@ def gui():
                           f"<h3>Fstabbi</h3><p>Version {VERSION}</p>"
                           "<p>Manage SMB and NFS shares in fstab.</p>"
                           "<p><a href='https://github.com/Adde2000/Fstabbi'>Project on GitHub</a></p>")
+
+    def backup_name(path):
+        if path == PRISTINE_BAK:
+            return "Before the first change"
+        found = re.search(r"snap\.(\d{8}-\d{6})", path)
+        if not found:
+            return os.path.basename(path)
+        return datetime.strptime(found[1], "%Y%m%d-%H%M%S").strftime("%Y-%m-%d  %H:%M:%S")
+
+    def backups_dialog():
+        dlg = QDialog(win)
+        dlg.setWindowTitle("Fstab backups")
+        room = win.screen().availableGeometry()
+        dlg.resize(min(820, room.width() - 40), min(460, room.height() - 120))
+        col = QVBoxLayout(dlg)
+        col.addWidget(label("Each backup is a copy of /etc/fstab from before a change."))
+        row = QHBoxLayout()
+        col.addLayout(row, 1)
+        items = QListWidget()
+        items.setFixedWidth(220)
+        view = QPlainTextEdit()
+        view.setReadOnly(True)
+        view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        row.addWidget(items)
+        row.addWidget(view, 1)
+
+        def selected():
+            item = items.currentItem()
+            return item.data(UserRole) if item else None
+
+        def show():
+            path = selected()
+            restore_button.setEnabled(bool(path))
+            delete_button.setEnabled(bool(path))
+            if not path:
+                view.setPlainText("No backups yet.")
+                return
+            try:
+                view.setPlainText(read(path))
+            except (OSError, subprocess.CalledProcessError) as e:
+                view.setPlainText(f"Could not read this backup: {e}")
+
+        def reload():
+            items.clear()
+            for path in list_backups():
+                item = QListWidgetItem(backup_name(path))
+                item.setData(UserRole, path)
+                item.setToolTip(path)
+                items.addItem(item)
+            items.setCurrentRow(0)
+            show()
+
+        def restore_selected():
+            path = selected()
+            if read(path).splitlines() == read(FSTAB).splitlines():
+                QMessageBox.information(dlg, "Nothing to restore",
+                                        "This backup is the same as the current fstab.")
+                return
+            if QMessageBox.question(dlg, "Restore backup",
+                    f"Replace the whole of /etc/fstab with “{backup_name(path)}”?\n\n"
+                    "This also undoes later changes made outside Fstabbi. Mounted shares "
+                    "stay mounted. SMB shares removed since then will ask you to sign in again.") == Yes:
+                call({"action": "restore", "path": path}, dlg, reload)
+
+        def delete_selected():
+            path = selected()
+            warning = ("\n\nThis is your oldest copy of fstab. It cannot be recreated."
+                       if path == PRISTINE_BAK else "")
+            if QMessageBox.question(dlg, "Delete backup",
+                    f"Permanently delete “{backup_name(path)}”?{warning}") == Yes:
+                call({"action": "delete_backup", "path": path}, dlg, reload)
+
+        buttons = QHBoxLayout()
+        col.addLayout(buttons)
+        restore_button = button("Restore", restore_selected, icon="edit-undo")
+        delete_button = button("Delete", delete_selected, icon="edit-delete")
+        buttons.addWidget(restore_button)
+        buttons.addWidget(delete_button)
+        buttons.addStretch()
+        buttons.addWidget(button("Close", dlg.accept))
+        items.currentItemChanged.connect(lambda *_: show())
+        reload()
+        dlg.exec()
 
     def refresh():
         body = QWidget()
@@ -789,10 +967,17 @@ def gui():
         pool.shutdown(wait=False)
 
     head.addWidget(button("Refresh", refresh, icon="view-refresh"))
-    head.addWidget(button("Reload daemon", reload_daemon, icon="system-reboot"))
     head.addWidget(button("Search network", search_dialog, icon="network-workgroup"))
     head.addWidget(button("Add share", share_dialog, icon="list-add"))
-    head.addWidget(button("About", about, icon="help-about"))
+    tools = button("Tools", lambda: None, icon="configure")
+    menu = QMenu(tools)
+    for text, slot, icon in (("Reload daemon", reload_daemon, "system-reboot"),
+                             ("Backups…", backups_dialog, "document-open-recent"),
+                             ("About", about, "help-about")):
+        action = menu.addAction(QIcon.fromTheme(icon), text)
+        action.triggered.connect(lambda _=False, run_slot=slot: run_slot())
+    tools.setMenu(menu)
+    head.addWidget(tools)
     root.addWidget(scroll, 1)
     root.addWidget(status)
     refresh()
