@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Fstabbi: manage SMB/NFS shares in /etc/fstab. Run as your normal user."""
-import json, os, re, shutil, socket, subprocess, sys, tempfile
+import glob, json, os, re, shutil, socket, subprocess, sys, tempfile
+from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 
 FSTAB = "/etc/fstab"
 CREDS = "/etc/fstabbi-creds"
 TAG = "# fstabbi"          # marks the entries this app owns
+PRISTINE_BAK = "/etc/fstab.pre-fstabbi"   # untouched /etc/fstab from before fstabbi first changed it
+LEGACY_BAKS = ("/etc/fstab.fstabbi.bak", "/etc/fstab.netmount.bak")  # single-slot backups from older versions; migrated into PRISTINE_BAK on the first write
+SNAPSHOT_GLOB = "/etc/fstab.snap.*.bak"
+SNAPSHOT_KEEP = 3                          # newest timestamped snapshots to keep; older ones are deleted
 VERSION = "development"     # replaced with the tag when packaged
 TYPES = ("cifs", "nfs", "nfs4")
 # resolved paths; Fedora Atomic links /mnt to /var/mnt and /media to /run/media
@@ -57,8 +62,29 @@ def run(*cmd):
     return r.stdout.strip()
 
 
+def backup_fstab():
+    """Back up /etc/fstab before fstabbi rewrites it.
+
+    First call: preserve the untouched copy (PRISTINE_BAK), migrating the
+    legacy single-slot backup into it when one exists. Later calls: write a
+    timestamped snapshot, then delete all but the newest SNAPSHOT_KEEP.
+    """
+    if not os.path.exists(PRISTINE_BAK):
+        for legacy in LEGACY_BAKS:
+            if os.path.exists(legacy):
+                os.replace(legacy, PRISTINE_BAK)   # migrate, do not copy
+                break
+        else:
+            shutil.copy2(FSTAB, PRISTINE_BAK)
+        return   # the pristine copy already records this pre-write state
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    shutil.copy2(FSTAB, "/etc/fstab.snap." + stamp + ".bak")
+    for old in sorted(glob.glob(SNAPSHOT_GLOB))[:-SNAPSHOT_KEEP]:
+        os.remove(old)
+
+
 def write_fstab(lines):
-    shutil.copy2(FSTAB, FSTAB + ".fstabbi.bak")
+    backup_fstab()
     fd, tmp = tempfile.mkstemp(dir="/etc", prefix="fstab.")
     with os.fdopen(fd, "w") as f:
         f.write("\n".join(lines) + "\n")
