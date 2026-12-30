@@ -89,11 +89,11 @@ A server with no listed shares can still be selected, and you can type the share
 
 ## What it changes on your system
 
-- Edits `/etc/fstab`, keeping an untouched copy of the original in `/etc/fstab.pre-fstabbi` plus the three newest timestamped snapshots (`/etc/fstab.snap.<timestamp>.bak`) before each change.
+- Edits `/etc/fstab`, keeping an untouched copy of the original in `/etc/fstab.pre-fstabbi` (made on the first change) plus the three newest timestamped snapshots (`/etc/fstab.snap.<timestamp>.bak`) of later changes; at most three are kept, older ones deleted after each successful change. A change that fails and is rolled back leaves the snapshot set untouched.
 - Stores SMB sign-in details entered in the app in root-only files under `/etc/fstabbi-creds`.
 - Marks shares it adds with a `# fstabbi` comment. Only these have a **Remove** button. Delete other entries from `/etc/fstab` by hand.
 
-Passwords already written directly in `fstab` stay there, and in the backup, until replaced.
+Passwords already written directly in `fstab` stay there and in the backups (`/etc/fstab.pre-fstabbi` and the timestamped snapshots) until replaced.
 
 ## Uninstall
 

@@ -8,8 +8,8 @@ FSTAB = "/etc/fstab"
 CREDS = "/etc/fstabbi-creds"
 TAG = "# fstabbi"          # marks the entries this app owns
 PRISTINE_BAK = "/etc/fstab.pre-fstabbi"   # untouched /etc/fstab from before fstabbi first changed it
-LEGACY_BAKS = ("/etc/fstab.fstabbi.bak", "/etc/fstab.netmount.bak")  # single-slot backups from older versions; migrated into PRISTINE_BAK on the first write
 SNAPSHOT_GLOB = "/etc/fstab.snap.*.bak"
+SNAPSHOT_BAK = "/etc/fstab.snap.{stamp}.bak"   # one snapshot per write, stamp filled in by backup_fstab
 SNAPSHOT_KEEP = 3                          # newest timestamped snapshots to keep; older ones are deleted
 VERSION = "development"     # replaced with the tag when packaged
 TYPES = ("cifs", "nfs", "nfs4")
@@ -65,32 +65,35 @@ def run(*cmd):
 def backup_fstab():
     """Back up /etc/fstab before fstabbi rewrites it.
 
-    First call: preserve the untouched copy (PRISTINE_BAK), migrating the
-    legacy single-slot backup into it when one exists. Later calls: write a
-    timestamped snapshot, then delete all but the newest SNAPSHOT_KEEP.
+    First call: copy fstab to PRISTINE_BAK, the untouched original. Later
+    calls: write a timestamped snapshot, then delete all but the newest
+    SNAPSHOT_KEEP.
     """
     if not os.path.exists(PRISTINE_BAK):
-        for legacy in LEGACY_BAKS:
-            if os.path.exists(legacy):
-                os.replace(legacy, PRISTINE_BAK)   # migrate, do not copy
-                break
-        else:
-            shutil.copy2(FSTAB, PRISTINE_BAK)
+        shutil.copy2(FSTAB, PRISTINE_BAK)
         return   # the pristine copy already records this pre-write state
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    shutil.copy2(FSTAB, "/etc/fstab.snap." + stamp + ".bak")
+    snap = SNAPSHOT_BAK.format(stamp=stamp)
+    shutil.copy2(FSTAB, snap)
+    return snap   # path of this write's snapshot; rollbacks delete it
+
+
+def rotate_snapshots():
+    """Delete all but the newest SNAPSHOT_KEEP snapshots; call after success."""
     for old in sorted(glob.glob(SNAPSHOT_GLOB))[:-SNAPSHOT_KEEP]:
         os.remove(old)
 
 
-def write_fstab(lines):
-    backup_fstab()
+def write_fstab(lines, backup=True):
+    """Rewrite /etc/fstab; returns the snapshot path taken, or None."""
+    snap = backup_fstab() if backup else None
     fd, tmp = tempfile.mkstemp(dir="/etc", prefix="fstab.")
     with os.fdopen(fd, "w") as f:
         f.write("\n".join(lines) + "\n")
     os.chmod(tmp, 0o644)
     os.replace(tmp, FSTAB)
     subprocess.run(["systemctl", "daemon-reload"], check=False)
+    return snap
 
 
 def cred_path(target):
@@ -176,6 +179,7 @@ def edit(d, s):
         with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
             f.write(content)
 
+    snap = None   # set by write_fstab; the rollback below deletes it
     try:
         if new_cred:
             os.makedirs(CREDS, mode=0o700, exist_ok=True)
@@ -184,12 +188,15 @@ def edit(d, s):
                     previous[new_cred] = f.read()
             save(new_cred, text)
         os.makedirs(target, exist_ok=True)
-        write_fstab(old[: s["line"]] + [line] + old[s["line"] + 1 :])
+        snap = write_fstab(old[: s["line"]] + [line] + old[s["line"] + 1 :])
         run("mount", target)
         if not mounted:
             run("umount", target)
+        rotate_snapshots()
     except Exception:
-        write_fstab(old)
+        write_fstab(old, backup=False)
+        if snap and os.path.exists(snap):
+            os.remove(snap)   # failed edit leaves no snapshot behind
         if new_cred:
             if new_cred in previous:
                 save(new_cred, previous[new_cred])
@@ -236,11 +243,14 @@ def add(d):
 
     os.makedirs(target, exist_ok=True)
     entry = f"{esc(source)} {esc(target)} {kind} {','.join(opts)} {dump} {passno}"
-    write_fstab(lines + [TAG, entry])
+    snap = write_fstab(lines + [TAG, entry])
     try:
         run("mount", target)
+        rotate_snapshots()
     except Exception:
-        write_fstab(lines)          # roll back a share that does not work
+        write_fstab(lines, backup=False)   # roll back a share that does not work
+        if snap and os.path.exists(snap):
+            os.remove(snap)   # failed add leaves no snapshot behind
         if cred:
             os.remove(cred)
         raise
@@ -272,6 +282,7 @@ def helper():
                     lines = f.read().splitlines()
                 del lines[s["line"] - 1 : s["line"] + 1]
                 write_fstab(lines)
+                rotate_snapshots()
                 if os.path.exists(cred_path(s["target"])):
                     os.remove(cred_path(s["target"]))
             else:
