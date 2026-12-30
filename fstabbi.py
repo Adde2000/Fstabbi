@@ -66,8 +66,8 @@ def backup_fstab():
     """Back up /etc/fstab before fstabbi rewrites it.
 
     First call: copy fstab to PRISTINE_BAK, the untouched original. Later
-    calls: write a timestamped snapshot, then delete all but the newest
-    SNAPSHOT_KEEP.
+    calls: write a timestamped snapshot. Old snapshots are deleted by
+    rotate_snapshots() once the change has succeeded.
     """
     if not os.path.exists(PRISTINE_BAK):
         shutil.copy2(FSTAB, PRISTINE_BAK)
@@ -192,7 +192,6 @@ def edit(d, s):
         run("mount", target)
         if not mounted:
             run("umount", target)
-        rotate_snapshots()
     except Exception:
         write_fstab(old, backup=False)
         if snap and os.path.exists(snap):
@@ -205,6 +204,7 @@ def edit(d, s):
         if mounted:
             run("mount", s["target"])
         raise
+    rotate_snapshots()
     # drop this app's old credentials file once nothing refers to it
     if os.path.exists(own) and f"credentials={esc(own)}" not in "\n".join(old[: s["line"]] + [line] + old[s["line"] + 1 :]):
         os.remove(own)
@@ -246,7 +246,6 @@ def add(d):
     snap = write_fstab(lines + [TAG, entry])
     try:
         run("mount", target)
-        rotate_snapshots()
     except Exception:
         write_fstab(lines, backup=False)   # roll back a share that does not work
         if snap and os.path.exists(snap):
@@ -254,6 +253,7 @@ def add(d):
         if cred:
             os.remove(cred)
         raise
+    rotate_snapshots()
 
 
 def helper():
