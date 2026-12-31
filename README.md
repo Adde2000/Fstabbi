@@ -118,8 +118,8 @@ rpmbuild -bb packaging/fstabbi.spec --define "ver 1.0.0" --define "_sourcedir $P
 
 The package is written to `dist/`. Pushing a tag such as `v1.0.0` runs the GitHub Actions workflow, which builds both packages, publishes the APT and DNF repositories and creates a release.
 
+The app works with PyQt6 or PySide6 and prefers PyQt6 if both are installed, so test changes with both where possible.
+
 ## License
 
 GPLv3 — see [LICENSE](LICENSE).
-
-The Fedora package depends on `python3-pyqt6-base`, which only pulls in the base Qt libraries; the Debian package uses the PySide6 sub-packages the app needs (`python3-pyside6.qtcore`, `.qtgui`, `.qtwidgets`). The app runs with whichever binding is installed, PyQt6 preferred when both are present.
